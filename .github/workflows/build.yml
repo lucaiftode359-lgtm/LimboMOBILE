@@ -1,0 +1,25 @@
+name: Build Winlator Limbo
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Get Winlator and apply the Limbo changes
+        run: |
+          git clone https://github.com/brunodev85/winlator-app winlator
+          cd winlator
+          git checkout 94a5a4ee02a775705d421fa45f05110baf4bcf0d
+          git submodule update --init --recursive
+          git apply ../limbo.patch
+          python3 ../optimize.py
+      - name: Build
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "ndk;24.0.8215888" "cmake;3.22.1" >/dev/null || true
+          cd winlator && chmod +x gradlew && ./gradlew assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Winlator-Limbo-apk
+          path: winlator/app/build/outputs/apk/release/*.apk
