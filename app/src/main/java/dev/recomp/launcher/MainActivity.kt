@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, Choreo
         var drivers by remember { mutableStateOf(listDrivers()) }
         var message by remember { mutableStateOf("") }
         var pod by remember { mutableStateOf(false) }
+        var tick by remember { mutableStateOf(0) }
 
         fun select(id: String) {
             resetDriverGuard()
@@ -160,8 +161,8 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, Choreo
             if (uri != null) {
                 message = "Importazione in corso..."
                 thread {
-                    val result = runCatching { importEboot(uri) }.getOrElse { "Errore: ${it.message}" }
-                    runOnUiThread { message = result }
+                    val result = runCatching { importProfile(uri) }.getOrElse { "Errore: ${it.message}" }
+                    runOnUiThread { message = result; tick++ }
                 }
             }
         }
@@ -199,7 +200,9 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, Choreo
                     menu()
                     GlassTile(if (pod) "Chiudi impostazioni" else "Impostazioni") { pod = !pod }
                 }
+                ProfileSwitcher(tick) { tick++ }
                 if (pod) {
+                    GameSettings(tick)
                     Pod("Grafica / Driver") {
                         TileRow {
                             menu()
