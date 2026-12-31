@@ -17,7 +17,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,7 +61,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, Choreo
         Native.setRoot(filesDir.path)
         settings = loadSettings(filesDir)
         saveSettings(filesDir, settings)
-        driver = driverInfo(settings.customDriver)
+        driver = driverInfo(settings.driverId)
         setContent { Home() }
     }
 
@@ -137,39 +139,86 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener, Choreo
 
     @Composable
     private fun Home() {
-        val eboot = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) thread { runCatching { importEboot(uri) } }
+        var drivers by remember { mutableStateOf(listDrivers()) }
+        var message by remember { mutableStateOf("") }
+        var pod by remember { mutableStateOf(false) }
+
+        fun select(id: String) {
+            resetDriverGuard()
+            update(settings.copy(driverId = id))
+            driver = driverInfo(id)
         }
+
         val zip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null && runCatching { importDriver(uri) }.isSuccess) {
-                update(settings.copy(customDriver = true))
-                driver = driverInfo(true)
+            if (uri != null) {
+                runCatching { importDriver(uri) }
+                    .onSuccess { drivers = listDrivers(); select(it.id) }
+                    .onFailure { message = "Driver non importato: ${it.message}" }
             }
         }
+        val eboot = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                message = "Importazione in corso..."
+                thread {
+                    val result = runCatching { importEboot(uri) }.getOrElse { "Errore: ${it.message}" }
+                    runOnUiThread { message = result }
+                }
+            }
+        }
+        val media = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                update(settings.copy(mediaUri = uri.toString()))
+            }
+        }
+
         val s = settings
-        Column(
-            Modifier.fillMaxSize()
-                .background(Brush.linearGradient(listOf(Color(0xFF101B3A), Color(0xFF1F5A4A))))
-                .verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Text(driver, color = Color.White)
-            if (s.overlay != 1 || presentation == null) Text(telemetry, color = Color.White)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                GlassTile("Importa eboot.bin") { eboot.launch(arrayOf("*/*")) }
-                GlassTile("Importa driver .zip") { zip.launch(arrayOf("application/zip")) }
-                GlassTile("Driver custom: ${if (s.customDriver) "sì" else "no"}") {
-                    update(s.copy(customDriver = !s.customDriver))
-                    driver = driverInfo(!s.customDriver)
+        val active = drivers.firstOrNull { it.id == s.driverId && driver.startsWith("Custom:") }?.name ?: "System"
+        val menu: @Composable () -> Unit = {
+            DriverMenu(active, drivers, s.driverId,
+                onSelect = { select(it) },
+                onDelete = {
+                    deleteDriver(it)
+                    drivers = listDrivers()
+                    if (s.driverId == it) select("")
+                },
+                onAdd = { zip.launch(arrayOf("application/zip")) })
+        }
+
+        MaterialTheme(colorScheme = darkColorScheme()) {
+            Column(
+                Modifier.fillMaxSize()
+                    .background(Brush.linearGradient(listOf(Color(0xFF101B3A), Color(0xFF1F5A4A))))
+                    .verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Text(driver, color = Color.White)
+                if (s.overlay != 1 || presentation == null) Text(telemetry, color = Color.White)
+                if (message.isNotEmpty()) Text(message, color = Color.Yellow)
+                TileRow {
+                    menu()
+                    GlassTile(if (pod) "Chiudi impostazioni" else "Impostazioni") { pod = !pod }
                 }
-                GlassTile("Limite FPS: ${if (s.fpsCap == 0) "nessuno" else s.fpsCap}") {
-                    update(s.copy(fpsCap = next(listOf(30, 40, 60, 90, 120, 144, 0), s.fpsCap)))
-                }
-                GlassTile("Risoluzione: ${s.scale}x") {
-                    update(s.copy(scale = next(listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f), s.scale)))
-                }
-                GlassTile("Overlay: ${listOf("principale", "secondario (auto)", "entrambi")[s.overlay]}") {
-                    update(s.copy(overlay = (s.overlay + 1) % 3))
+                if (pod) {
+                    Pod("Grafica / Driver") {
+                        TileRow {
+                            menu()
+                            GlassTile("Limite FPS: ${if (s.fpsCap == 0) "nessuno" else s.fpsCap}") {
+                                update(s.copy(fpsCap = next(listOf(30, 40, 60, 90, 120, 144, 0), s.fpsCap)))
+                            }
+                            GlassTile("Risoluzione: ${s.scale}x") {
+                                update(s.copy(scale = next(listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f), s.scale)))
+                            }
+                            GlassTile("Overlay: ${listOf("principale", "secondario (auto)", "entrambi")[s.overlay]}") {
+                                update(s.copy(overlay = (s.overlay + 1) % 3))
+                            }
+                        }
+                    }
+                    Pod("Gioco") {
+                        GameFiles(s.mediaUri.isNotEmpty(),
+                            onEboot = { eboot.launch(arrayOf("*/*")) },
+                            onMedia = { media.launch(null) })
+                    }
                 }
             }
         }
