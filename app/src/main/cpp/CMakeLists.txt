@@ -3,7 +3,8 @@ project(mc_ps4_recomp C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 file(GLOB RECOMP CONFIGURE_DEPENDS recomp/*.cpp)
-add_library(mc_ps4_recomp SHARED native.cpp shims/android_shims.cpp ${RECOMP})
+add_library(mc_ps4_recomp SHARED native.cpp native_crash_handler.cpp
+  shims/android_shims.cpp ${RECOMP})
 target_include_directories(mc_ps4_recomp PRIVATE include shims)
 target_compile_options(mc_ps4_recomp PRIVATE -O2 -Wall -Wextra -Werror
   -Wno-unused-parameter -Wno-unused-label -Wno-unused-but-set-variable)
